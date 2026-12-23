@@ -45,6 +45,14 @@ const seedRules = [
     actionType: AutomationActionType.SEND_DM,
     priority: 25,
   },
+  {
+    name: 'comentando',
+    triggerType: AutomationTriggerType.COMMENT_RECEIVED,
+    keywords: null,
+    responseText: 'TKS Obrigado 🤝',
+    actionType: AutomationActionType.REPLY_COMMENT,
+    priority: 100,
+  },
 ];
 
 async function main() {

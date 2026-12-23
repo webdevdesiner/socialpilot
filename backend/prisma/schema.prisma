@@ -70,6 +70,7 @@ model Conversation {
   automationPaused    Boolean   @default(false)
   firstMessageAt      DateTime?
   lastMessageAt       DateTime?
+  welcomeSentAt       DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   messages            Message[]
@@ -152,6 +153,7 @@ model Settings {
   historyRetentionDays  Int      @default(90)
   webhookLastReceivedAt DateTime?
   webhookSubscribed     Boolean  @default(false)
+  allowSelfInteraction  Boolean  @default(false)
   updatedAt             DateTime @updatedAt
 }
 

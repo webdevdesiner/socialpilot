@@ -22,18 +22,23 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
+    <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
       <form
         onSubmit={onSubmit}
-        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-md"
+        className="w-full max-w-md rounded-card border border-slate-200 bg-white p-8 shadow-card"
       >
-        <h1 className="text-xl font-bold text-brand">SocialPilot FG</h1>
-        <p className="mt-1 text-sm text-slate-500">Painel administrativo</p>
+        <div className="mb-8">
+          <p className="text-sm font-semibold uppercase tracking-wide text-brand">SocialPilot FG</p>
+          <h1 className="mt-2 text-[28px] font-bold leading-tight text-ink">Painel comercial</h1>
+          <p className="mt-2 text-base text-slate-600">
+            Gerencie automações do Instagram de forma simples e segura.
+          </p>
+        </div>
 
-        <label className="mt-6 block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-medium text-slate-700">
           Usuário
           <input
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+            className="tap-target mt-2 w-full rounded-xl border border-slate-200 px-4 text-base text-ink"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
@@ -44,25 +49,25 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
           Senha
           <input
             type="password"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+            className="tap-target mt-2 w-full rounded-xl border border-slate-200 px-4 text-base text-ink"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
           />
         </label>
 
-        {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+        {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
 
         <button
           type="submit"
           disabled={loading}
-          className="mt-6 w-full rounded-lg bg-brand py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
+          className="tap-target mt-8 w-full rounded-xl bg-brand text-base font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
         >
           {loading ? 'Entrando…' : 'Entrar'}
         </button>
 
-        <p className="mt-4 text-xs text-slate-500">
-          Senha inicial configurada no servidor (veja README). Altere após o primeiro acesso.
+        <p className="mt-6 text-center text-sm text-slate-500">
+          Senha inicial no servidor (README). Altere após o primeiro acesso.
         </p>
       </form>
     </div>

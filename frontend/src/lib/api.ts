@@ -24,6 +24,11 @@ export const api = {
   me: () => request<{ username: string }>('/api/auth/me'),
   dashboard: () => request('/api/dashboard'),
   automations: () => request('/api/automations'),
+  toggleAutomation: (id: string, active: boolean) =>
+    request(`/api/automations/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: active ? 'ACTIVE' : 'INACTIVE' }),
+    }),
   saveAutomation: (id: string | null, data: unknown) =>
     request(id ? `/api/automations/${id}` : '/api/automations', {
       method: id ? 'PUT' : 'POST',
@@ -32,8 +37,11 @@ export const api = {
   deleteAutomation: (id: string) =>
     request(`/api/automations/${id}`, { method: 'DELETE' }),
   conversations: () => request('/api/messages/conversations'),
-  history: () => request('/api/history'),
+  conversationMessages: (id: string) => request(`/api/messages/conversations/${id}`),
+  history: (params?: URLSearchParams) =>
+    request(`/api/history${params?.toString() ? `?${params}` : ''}`),
   media: () => request('/api/media'),
+  mediaComments: (id: string) => request(`/api/media/${id}/comments`),
   settings: () => request('/api/settings'),
   patchSettings: (data: unknown) =>
     request('/api/settings', { method: 'PATCH', body: JSON.stringify(data) }),

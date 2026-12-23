@@ -38,23 +38,47 @@ export function apiRoutes(prisma: PrismaClient, env: AppEnv) {
   router.get('/dashboard', async (_req, res) => {
     const settings = await prisma.settings.findUnique({ where: { id: 1 } });
     const connection = await testConnection(env);
+    const subscription = await getWebhookSubscriptionStatus(env, env.INSTAGRAM_ACCOUNT_ID);
+    const subscribedFields = subscription.data?.data?.[0]?.subscribed_fields;
+    const webhookSubscribed =
+      Boolean(subscription.ok && subscribedFields && subscribedFields.length > 0) ||
+      Boolean(settings?.webhookSubscribed);
+
+    if (webhookSubscribed && settings && !settings.webhookSubscribed) {
+      await prisma.settings.update({
+        where: { id: 1 },
+        data: { webhookSubscribed: true },
+      });
+    }
+
     const [
       inboundCount,
       outboundCount,
       activeAutomations,
       recentExecutions,
       webhookEvents,
+      automations,
     ] = await Promise.all([
       prisma.message.count({ where: { direction: 'INBOUND' } }),
       prisma.message.count({ where: { direction: 'OUTBOUND' } }),
       prisma.automation.count({ where: { status: AutomationStatus.ACTIVE } }),
       prisma.automationExecution.findMany({
         orderBy: { createdAt: 'desc' },
-        take: 10,
+        take: 8,
         include: { automation: { select: { name: true } } },
       }),
       prisma.webhookEvent.count({
         where: { createdAt: { gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) } },
+      }),
+      prisma.automation.findMany({
+        orderBy: { priority: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          triggerType: true,
+          priority: true,
+        },
       }),
     ]);
 
@@ -70,8 +94,10 @@ export function apiRoutes(prisma: PrismaClient, env: AppEnv) {
         automationsPaused: settings?.automationsPaused ?? false,
         dryRun: settings?.dryRun ?? true,
         webhookLastReceivedAt: settings?.webhookLastReceivedAt,
-        webhookSubscribed: settings?.webhookSubscribed,
+        webhookSubscribed,
+        subscribedFields: subscribedFields ?? [],
       },
+      automations,
       recentExecutions,
     });
   });
@@ -113,18 +139,46 @@ export function apiRoutes(prisma: PrismaClient, env: AppEnv) {
     res.json({ ok: true });
   });
 
+  router.patch('/automations/:id/status', async (req, res) => {
+    const schema = z.object({ status: z.nativeEnum(AutomationStatus) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Status inválido' });
+      return;
+    }
+    const item = await prisma.automation.update({
+      where: { id: req.params.id },
+      data: { status: parsed.data.status },
+    });
+    res.json(item);
+  });
+
   router.get('/messages/conversations', async (_req, res) => {
     const local = await prisma.conversation.findMany({
       orderBy: { lastMessageAt: 'desc' },
       take: 50,
       include: {
-        messages: { orderBy: { sentAt: 'desc' }, take: 1 },
+        messages: {
+          orderBy: { sentAt: 'desc' },
+          take: 1,
+          select: {
+            text: true,
+            sentAt: true,
+            direction: true,
+            source: true,
+            dryRun: true,
+          },
+        },
       },
     });
 
     const remote = await listConversations(env, env.INSTAGRAM_ACCOUNT_ID);
     res.json({
-      local,
+      local: local.map((c) => ({
+        ...c,
+        displayName: c.participantUsername ?? `Contato ${c.participantIgsid.slice(-6)}`,
+        lastMessage: c.messages[0] ?? null,
+      })),
       remote: remote.ok ? remote.data?.data : [],
       remoteError: remote.error?.message,
     });
@@ -227,8 +281,19 @@ export function apiRoutes(prisma: PrismaClient, env: AppEnv) {
   });
 
   router.get('/history', async (req, res) => {
-    const take = Math.min(Number(req.query.limit ?? 50), 200);
+    const take = Math.min(Number(req.query.limit ?? 100), 200);
+    const { automationId, result, from, to } = req.query;
+    const where: Record<string, unknown> = {};
+    if (typeof automationId === 'string' && automationId) where.automationId = automationId;
+    if (typeof result === 'string' && result) where.result = result;
+    if (from || to) {
+      where.createdAt = {
+        ...(typeof from === 'string' ? { gte: new Date(from) } : {}),
+        ...(typeof to === 'string' ? { lte: new Date(to) } : {}),
+      };
+    }
     const items = await prisma.automationExecution.findMany({
+      where,
       orderBy: { createdAt: 'desc' },
       take,
       include: { automation: { select: { name: true } } },
@@ -262,6 +327,7 @@ export function apiRoutes(prisma: PrismaClient, env: AppEnv) {
     const schema = z.object({
       automationsPaused: z.boolean().optional(),
       dryRun: z.boolean().optional(),
+      allowSelfInteraction: z.boolean().optional(),
       rateLimitPerMinute: z.number().int().min(1).max(120).optional(),
       historyRetentionDays: z.number().int().min(7).max(365).optional(),
     });

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Bot, ChevronDown, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
-import { Card } from '../components/Card';
+import { Switch } from '../components/ui/Switch';
+import { actionDescriptions, actionLabels, triggerDescriptions, triggerLabels } from '../lib/labels';
 
 type Automation = {
   id: string;
@@ -15,18 +16,10 @@ type Automation = {
   status: string;
 };
 
-const triggerLabels: Record<string, string> = {
-  DM_RECEIVED: 'Direct recebido',
-  COMMENT_RECEIVED: 'Comentário recebido',
-  DM_KEYWORD: 'Palavra-chave no Direct',
-  COMMENT_KEYWORD: 'Palavra-chave em comentário',
-  FIRST_DM_ELIGIBLE: 'Primeira mensagem no Direct',
-  PRIVATE_REPLY_COMMENT: 'Resposta privada a comentário',
-};
-
 export function AutomationsPage() {
   const [items, setItems] = useState<Automation[]>([]);
   const [editing, setEditing] = useState<Automation | null>(null);
+  const [advanced, setAdvanced] = useState(false);
 
   async function load() {
     setItems((await api.automations()) as Automation[]);
@@ -36,204 +29,298 @@ export function AutomationsPage() {
     void load();
   }, []);
 
+  async function toggle(id: string, active: boolean) {
+    await api.toggleAutomation(id, active);
+    await load();
+  }
+
   async function save() {
     if (!editing) return;
-    await api.saveAutomation(editing.id || null, editing);
+    if (!editing.name.trim()) {
+      alert('Digite um nome para identificar esta automação.');
+      return;
+    }
+    await api.saveAutomation(editing.id || null, { ...editing, name: editing.name.trim() });
     setEditing(null);
+    setAdvanced(false);
+    await load();
+  }
+
+  async function remove(id: string, name: string) {
+    if (!confirm(`Excluir a automação "${name}"? Esta ação não pode ser desfeita.`)) return;
+    await api.deleteAutomation(id);
     await load();
   }
 
   return (
-    <div className="space-y-6">
-      <motionTitle
-        onNew={() =>
-          setEditing({
-            id: '',
-            name: 'Nova automação',
-            triggerType: 'DM_KEYWORD',
-            keywords: '',
-            responseText: '',
-            actionType: 'SEND_DM',
-            priority: 100,
-            status: 'INACTIVE',
-          })
-        }
-      />
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-ink md:text-[28px]">Automações</h1>
+          <p className="mt-1 text-base text-slate-600">Ative regras com um toque. Prioridade menor vence.</p>
+        </div>
+        <button
+          type="button"
+          className="tap-target rounded-xl bg-brand px-5 text-sm font-semibold text-white"
+          onClick={() => {
+            setEditing({
+              id: '',
+              name: '',
+              triggerType: 'DM_KEYWORD',
+              keywords: '',
+              responseText: '',
+              actionType: 'SEND_DM',
+              priority: 100,
+              status: 'INACTIVE',
+            });
+            setAdvanced(false);
+          }}
+        >
+          Nova regra
+        </button>
+      </header>
 
       {editing && (
-        <Card title={editing.id ? 'Editar regra' : 'Nova regra'}>
-          <AutomationForm value={editing} onChange={setEditing} onSave={() => void save()} onCancel={() => setEditing(null)} />
-        </Card>
+        <section className="card-surface space-y-4">
+          <h2 className="text-lg font-semibold">{editing.id ? 'Editar automação' : 'Nova automação'}</h2>
+          <Field
+            label="Nome"
+            value={editing.name}
+            placeholder="Ex.: Boas-vindas no Direct, Orçamento no comentário…"
+            onChange={(name) => setEditing({ ...editing, name })}
+          />
+          <label className="block text-sm font-medium text-ink">
+            Quando disparar
+            <select
+              className="tap-target mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-base"
+              value={editing.triggerType}
+              onChange={(e) => {
+                const triggerType = e.target.value;
+                let actionType = editing.actionType;
+                if (!isCommentTrigger(triggerType)) actionType = 'SEND_DM';
+                else if (!actionOptionsForTrigger(triggerType).includes(actionType)) {
+                  actionType = 'REPLY_COMMENT';
+                }
+                setEditing({ ...editing, triggerType, actionType });
+              }}
+            >
+              {Object.entries(triggerLabels).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-sm font-normal text-slate-500">
+              {triggerDescriptions[editing.triggerType]}
+            </span>
+          </label>
+          <label className="block text-sm font-medium text-ink">
+            Mensagem de resposta
+            <textarea
+              className="mt-2 min-h-28 w-full rounded-xl border border-slate-200 px-4 py-3 text-base"
+              value={editing.responseText}
+              onChange={(e) => setEditing({ ...editing, responseText: e.target.value })}
+            />
+          </label>
+          {needsKeywords(editing.triggerType) && (
+            <Field
+              label="Palavras-chave (separadas por vírgula)"
+              value={editing.keywords ?? ''}
+              onChange={(keywords) => setEditing({ ...editing, keywords })}
+            />
+          )}
+          <label className="block text-sm font-medium text-ink">
+            Onde responder
+            <select
+              className="tap-target mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-base"
+              value={editing.actionType}
+              onChange={(e) => setEditing({ ...editing, actionType: e.target.value })}
+            >
+              {actionOptionsForTrigger(editing.triggerType).map((k) => (
+                <option key={k} value={k}>
+                  {actionLabels[k]}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-sm font-normal text-slate-500">
+              {actionDescriptions[editing.actionType]}
+            </span>
+          </label>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-ink"
+            onClick={() => setAdvanced((v) => !v)}
+          >
+            Configurações avançadas (prioridade e publicação)
+            <ChevronDown className={`h-5 w-5 shrink-0 transition ${advanced ? 'rotate-180' : ''}`} />
+          </button>
+          {advanced && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+              <AdvancedAutomationFields editing={editing} setEditing={setEditing} />
+            </div>
+          )}
+          <div className="flex gap-3">
+            <button type="button" onClick={() => void save()} className="tap-target flex-1 rounded-xl bg-brand py-3 font-semibold text-white">
+              Salvar
+            </button>
+            <button type="button" onClick={() => setEditing(null)} className="tap-target rounded-xl border px-5">
+              Cancelar
+            </button>
+          </div>
+        </section>
       )}
 
-      <Card title="Regras cadastradas">
-        <p className="mb-3 text-xs text-amber-700">
-          Todas as regras modelo iniciam desativadas. Ative apenas após validar em simulação.
-        </p>
-        <div className="space-y-3">
-          {items.map((item) => (
-            <article
-              key={item.id}
-              className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-slate-100 p-3"
-            >
-              <div>
-                <h3 className="font-semibold text-slate-800">{item.name}</h3>
-                <p className="text-xs text-slate-500">
-                  {triggerLabels[item.triggerType] ?? item.triggerType} · prioridade {item.priority}
+      <div className="grid gap-4">
+        {items.map((item) => {
+          const active = item.status === 'ACTIVE';
+          return (
+          <article
+            key={item.id}
+            className={`rounded-card border p-4 shadow-card transition-colors md:p-5 ${
+              active
+                ? 'border-success/25 bg-white'
+                : 'border-slate-200 bg-slate-100/90 opacity-[0.92]'
+            }`}
+          >
+            <div className="flex gap-4">
+              <div
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
+                  active ? 'bg-brand/10 text-brand' : 'bg-slate-200/80 text-slate-400'
+                }`}
+              >
+                <Bot className="h-6 w-6" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        className={`text-lg font-semibold ${active ? 'text-ink' : 'text-slate-500'}`}
+                      >
+                        {item.name}
+                      </h3>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          active
+                            ? 'bg-success/15 text-success'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {active ? 'Ligada' : 'Desligada'}
+                      </span>
+                    </div>
+                    <p className={`text-sm ${active ? 'text-slate-600' : 'text-slate-400'}`}>
+                      {triggerLabels[item.triggerType]}
+                    </p>
+                    <p className={`mt-1 text-sm ${active ? 'text-slate-600' : 'text-slate-400'}`}>
+                      {triggerDescriptions[item.triggerType]}
+                      {' · '}
+                      {actionLabels[item.actionType] ?? item.actionType}
+                    </p>
+                  </div>
+                  <Switch
+                    label={active ? 'Ativa' : 'Inativa'}
+                    checked={active}
+                    onChange={(on) => void toggle(item.id, on)}
+                  />
+                </div>
+                <p
+                  className={`mt-3 line-clamp-2 text-base ${active ? 'text-ink' : 'text-slate-500'}`}
+                >
+                  {item.responseText}
                 </p>
-                <p className="mt-1 text-sm text-slate-700 line-clamp-2">{item.responseText}</p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-brand"
+                    onClick={() => {
+                      setEditing(item);
+                      setAdvanced(false);
+                    }}
+                  >
+                    Editar mensagem
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 text-sm text-red-600"
+                    onClick={() => void remove(item.id, item.name)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Excluir
+                  </button>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                    item.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {item.status === 'ACTIVE' ? 'Ativa' : 'Inativa'}
-                </span>
-                <button type="button" className="text-sm text-brand" onClick={() => setEditing(item)}>
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  className="text-red-600"
-                  onClick={() => void api.deleteAutomation(item.id).then(load)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-function motionTitle({ onNew }: { onNew: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-bold">Automações</h1>
-        <p className="text-sm text-slate-500">Regras baseadas em gatilhos documentados pela Meta</p>
+            </div>
+          </article>
+          );
+        })}
       </div>
-      <button
-        type="button"
-        onClick={onNew}
-        className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white"
-      >
-        <Plus className="h-4 w-4" /> Nova regra
-      </button>
     </div>
   );
 }
 
-function AutomationForm({
-  value,
-  onChange,
-  onSave,
-  onCancel,
+function AdvancedAutomationFields({
+  editing,
+  setEditing,
 }: {
-  value: Automation;
-  onChange: (v: Automation) => void;
-  onSave: () => void;
-  onCancel: () => void;
+  editing: Automation;
+  setEditing: (v: Automation) => void;
 }) {
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <Field label="Nome" value={value.name} onChange={(name) => onChange({ ...value, name })} />
-      <label className="text-sm">
-        Gatilho
-        <select
-          className="mt-1 w-full rounded-lg border px-3 py-2"
-          value={value.triggerType}
-          onChange={(e) => onChange({ ...value, triggerType: e.target.value })}
-        >
-          {Object.entries(triggerLabels).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
       <Field
-        label="Palavras-chave (vírgula)"
-        value={value.keywords ?? ''}
-        onChange={(keywords) => onChange({ ...value, keywords })}
+        label="Prioridade (número menor vence primeiro)"
+        value={String(editing.priority)}
+        onChange={(v) => setEditing({ ...editing, priority: Number(v) || 100 })}
       />
       <Field
-        label="ID mídia (opcional)"
-        value={value.mediaId ?? ''}
-        onChange={(mediaId) => onChange({ ...value, mediaId })}
+        label="Só nesta publicação (ID opcional)"
+        value={editing.mediaId ?? ''}
+        onChange={(mediaId) => setEditing({ ...editing, mediaId: mediaId || null })}
       />
-      <label className="text-sm md:col-span-2">
-        Resposta
-        <textarea
-          className="mt-1 w-full rounded-lg border px-3 py-2"
-          rows={3}
-          value={value.responseText}
-          onChange={(e) => onChange({ ...value, responseText: e.target.value })}
-        />
-      </label>
-      <label className="text-sm">
-        Ação
-        <select
-          className="mt-1 w-full rounded-lg border px-3 py-2"
-          value={value.actionType}
-          onChange={(e) => onChange({ ...value, actionType: e.target.value })}
-        >
-          <option value="SEND_DM">Enviar Direct</option>
-          <option value="REPLY_COMMENT">Responder comentário</option>
-          <option value="PRIVATE_REPLY_COMMENT">Resposta privada</option>
-        </select>
-      </label>
-      <label className="text-sm">
-        Prioridade
-        <input
-          type="number"
-          className="mt-1 w-full rounded-lg border px-3 py-2"
-          value={value.priority}
-          onChange={(e) => onChange({ ...value, priority: Number(e.target.value) })}
-        />
-      </label>
-      <label className="text-sm">
-        Status
-        <select
-          className="mt-1 w-full rounded-lg border px-3 py-2"
-          value={value.status}
-          onChange={(e) => onChange({ ...value, status: e.target.value })}
-        >
-          <option value="INACTIVE">Inativa</option>
-          <option value="ACTIVE">Ativa</option>
-        </select>
-      </label>
-      <div className="flex gap-2 md:col-span-2">
-        <button type="button" onClick={onSave} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">
-          Salvar
-        </button>
-        <button type="button" onClick={onCancel} className="rounded-lg border px-4 py-2 text-sm">
-          Cancelar
-        </button>
-      </div>
+      <p className="text-sm text-slate-600 md:col-span-2">
+        Deixe o ID da publicação vazio para valer em qualquer post. Você também pode vincular pela
+        tela Publicações.
+      </p>
     </div>
   );
+}
+
+function actionOptionsForTrigger(triggerType: string): string[] {
+  const isComment =
+    triggerType.startsWith('COMMENT') || triggerType === 'PRIVATE_REPLY_COMMENT';
+  if (isComment) {
+    return ['REPLY_COMMENT', 'PRIVATE_REPLY_COMMENT', 'SEND_DM'];
+  }
+  return ['SEND_DM'];
+}
+
+function isCommentTrigger(triggerType: string) {
+  return triggerType.startsWith('COMMENT') || triggerType === 'PRIVATE_REPLY_COMMENT';
+}
+
+function needsKeywords(triggerType: string) {
+  return triggerType === 'DM_KEYWORD' || triggerType === 'COMMENT_KEYWORD';
 }
 
 function Field({
   label,
   value,
+  placeholder,
   onChange,
 }: {
   label: string;
   value: string;
+  placeholder?: string;
   onChange: (v: string) => void;
 }) {
   return (
-    <label className="text-sm">
+    <label className="block text-sm font-medium text-ink">
       {label}
       <input
-        className="mt-1 w-full rounded-lg border px-3 py-2"
+        className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-base placeholder:text-slate-400"
         value={value}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
       />
     </label>

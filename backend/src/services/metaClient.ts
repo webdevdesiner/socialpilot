@@ -60,12 +60,14 @@ export async function fetchAssignedAccounts(env: AppEnv) {
 }
 
 export async function fetchInstagramProfile(env: AppEnv, igUserId: string) {
-  return graphRequest<{ id: string; username: string; name?: string; profile_picture_url?: string }>(
-    env,
-    'GET',
-    `/${igUserId}`,
-    { fields: 'id,username,name,profile_picture_url' },
-  );
+  return graphRequest<{
+    id: string;
+    username: string;
+    name?: string;
+    profile_picture_url?: string;
+  }>(env, 'GET', `/${igUserId}`, {
+    fields: 'id,username,name,profile_picture_url',
+  });
 }
 
 export async function fetchSystemUser(env: AppEnv) {
@@ -98,7 +100,12 @@ export async function testConnection(env: AppEnv) {
     connected: Boolean(match) && profile.ok && idMatch && usernameMatch,
     assignedAccounts: accounts.map((a) => ({ id: a.id, username: a.username })),
     profile: profile.ok
-      ? { id: profileData?.id, username: profileData?.username, name: profileData?.name }
+      ? {
+          id: profileData?.id,
+          username: profileData?.username,
+          name: profileData?.name,
+          profilePictureUrl: profileData?.profile_picture_url,
+        }
       : null,
     systemUser: systemUser.ok
       ? { id: systemUser.data?.id, clientBusinessId: systemUser.data?.client_business_id }
@@ -118,9 +125,17 @@ export async function testConnection(env: AppEnv) {
 
 export async function listMedia(env: AppEnv, igUserId: string, limit = 25) {
   return graphRequest<{
-    data: { id: string; caption?: string; media_type?: string; permalink?: string; timestamp?: string }[];
+    data: {
+      id: string;
+      caption?: string;
+      media_type?: string;
+      permalink?: string;
+      timestamp?: string;
+      thumbnail_url?: string;
+      media_url?: string;
+    }[];
   }>(env, 'GET', `/${igUserId}/media`, {
-    fields: 'id,caption,media_type,permalink,timestamp',
+    fields: 'id,caption,media_type,permalink,timestamp,thumbnail_url,media_url',
     limit: String(limit),
   });
 }
@@ -155,6 +170,11 @@ export async function sendDm(env: AppEnv, igUserId: string, recipientIgsid: stri
 
 export async function replyToComment(env: AppEnv, commentId: string, text: string) {
   return graphRequest<{ id?: string }>(env, 'POST', `/${commentId}/replies`, {}, { message: text });
+}
+
+/** Resposta privada oficial da Meta a um comentário (DM ao autor do comentário). */
+export async function privateReplyToComment(env: AppEnv, commentId: string, text: string) {
+  return graphRequest<{ id?: string }>(env, 'POST', `/${commentId}/private_replies`, {}, { message: text });
 }
 
 export async function subscribeWebhooks(env: AppEnv, igUserId: string, fields: string[]) {

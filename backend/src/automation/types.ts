@@ -10,8 +10,10 @@ export type NormalizedEvent = {
   messageText?: string;
   mediaId?: string;
   commentId?: string;
+  parentCommentId?: string;
   commentText?: string;
   commentAuthorId?: string;
+  commentAuthorUsername?: string;
   isEcho?: boolean;
   rawField?: string;
 };

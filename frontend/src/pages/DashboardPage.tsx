@@ -1,26 +1,33 @@
-import { useEffect, useState } from 'react';
-import { PauseCircle, PlayCircle, ShieldAlert, Wifi } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Plus, Zap } from 'lucide-react';
 import { api } from '../lib/api';
-import { Card } from '../components/Card';
+import { Switch } from '../components/ui/Switch';
+import { triggerLabels } from '../lib/labels';
 import { formatSaoPaulo } from '../lib/format';
 
-type Dashboard = {
+type DashboardData = {
   connection: {
     connected: boolean;
-    profile: { username?: string; name?: string } | null;
-    errors: Record<string, string | undefined>;
+    profile: {
+      username?: string;
+      name?: string;
+      profilePictureUrl?: string;
+    } | null;
   };
-  stats: Record<string, number>;
+  stats: {
+    messagesReceived: number;
+    messagesSent: number;
+    activeAutomations: number;
+  };
   settings: {
     automationsPaused: boolean;
     dryRun: boolean;
-    webhookLastReceivedAt?: string;
-    webhookSubscribed?: boolean;
   };
+  automations: Array<{ id: string; name: string; status: string; triggerType: string }>;
   recentExecutions: Array<{
     id: string;
     result: string;
-    status: string;
     dryRun: boolean;
     createdAt: string;
     automation?: { name: string };
@@ -28,171 +35,180 @@ type Dashboard = {
 };
 
 export function DashboardPage() {
-  const [data, setData] = useState<Dashboard | null>(null);
+  const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
-      setData((await api.dashboard()) as Dashboard);
+      setData((await api.dashboard()) as DashboardData);
+      setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro');
+      setError(e instanceof Error ? e.message : 'Erro ao carregar');
     }
-  }
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
 
-  async function togglePause() {
-    if (!data) return;
-    await api.patchSettings({ automationsPaused: !data.settings.automationsPaused });
+  async function toggleGlobal(paused: boolean) {
+    await api.patchSettings({ automationsPaused: paused });
+    await load();
+  }
+
+  async function toggleRule(id: string, active: boolean) {
+    await api.toggleAutomation(id, active);
     await load();
   }
 
   if (error) return <p className="text-red-600">{error}</p>;
-  if (!data) return <p className="text-slate-500">Carregando dashboard…</p>;
+  if (!data) return <p className="text-slate-500">Carregando painel…</p>;
 
-  const connected = data.connection.connected;
+  const profile = data.connection.profile;
+  const operating = data.connection.connected && !data.settings.automationsPaused;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Dashboard</h1>
-          <p className="text-sm text-slate-500">Visão geral das automações e da conexão Meta</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void togglePause()}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
-            data.settings.automationsPaused ? 'bg-emerald-600' : 'bg-amber-600'
-          }`}
-        >
-          {data.settings.automationsPaused ? (
-            <>
-              <PlayCircle className="h-4 w-4" /> Retomar automações
-            </>
+    <div className="space-y-5">
+      <section className="card-surface flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-4">
+          {profile?.profilePictureUrl ? (
+            <img
+              src={profile.profilePictureUrl}
+              alt=""
+              className="h-16 w-16 rounded-full border-2 border-white object-cover shadow-card"
+            />
           ) : (
-            <>
-              <PauseCircle className="h-4 w-4" /> Pausar todas
-            </>
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-brand/15 text-xl font-bold text-brand">
+              {(profile?.username ?? 'IG').slice(0, 2).toUpperCase()}
+            </div>
           )}
-        </button>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Mensagens recebidas" value={data.stats.messagesReceived} />
-        <Stat label="Respostas enviadas" value={data.stats.messagesSent} />
-        <Stat label="Automações ativas" value={data.stats.activeAutomations} />
-        <Stat label="Eventos webhook (7d)" value={data.stats.webhookEventsWeek} />
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Conexão Meta">
-          <motionConn connected={connected} profile={data.connection.profile} errors={data.connection.errors} />
-        </Card>
-
-        <Card title="Operação">
-          <ul className="space-y-2 text-sm text-slate-700">
-            <li className="flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-brand" />
-              Modo:{' '}
-              <strong>{data.settings.dryRun ? 'Simulação (DRY_RUN)' : 'Envios reais'}</strong>
-            </li>
-            <li className="flex items-center gap-2">
-              <Wifi className="h-4 w-4 text-brand" />
-              Webhook: último evento{' '}
-              {formatSaoPaulo(data.settings.webhookLastReceivedAt)}
-            </li>
-            <li>
-              Assinatura da conta:{' '}
-              {data.settings.webhookSubscribed ? 'configuração solicitada' : 'não confirmada'}
-            </li>
-          </ul>
-        </Card>
-      </div>
-
-      <Card title="Eventos recentes">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-slate-500">
-              <tr>
-                <th className="py-2">Quando</th>
-                <th>Regra</th>
-                <th>Resultado</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.recentExecutions.map((row) => (
-                <tr key={row.id} className="border-t border-slate-100">
-                  <td className="py-2">{formatSaoPaulo(row.createdAt)}</td>
-                  <td>{row.automation?.name ?? '—'}</td>
-                  <td>
-                    {row.result}
-                    {row.dryRun ? ' (sim)' : ''}
-                  </td>
-                  <td>{row.status}</td>
-                </tr>
-              ))}
-              {data.recentExecutions.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="py-4 text-slate-500">
-                    Nenhum evento processado ainda.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+          <div>
+            <h1 className="text-2xl font-bold text-ink md:text-[28px]">
+              {profile?.name ?? 'Instagram conectado'}
+            </h1>
+            <p className="text-base text-slate-600">@{profile?.username ?? '—'}</p>
+          </div>
         </div>
-      </Card>
-    </div>
-  );
-}
+        <div className="sm:ml-auto">
+          <span
+            className={`inline-flex items-center rounded-full px-4 py-2 text-sm font-semibold ${
+              data.connection.connected
+                ? 'bg-success/10 text-success'
+                : 'bg-red-50 text-red-700'
+            }`}
+          >
+            {data.connection.connected ? 'Conexão ativa' : 'Conexão indisponível'}
+          </span>
+        </div>
+      </section>
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <Card>
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-2 text-3xl font-bold text-slate-900">{value}</p>
-    </Card>
-  );
-}
+      <section className="card-surface">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-semibold text-ink">Operação</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {operating
+                ? 'Automações respondendo conforme suas regras'
+                : data.settings.automationsPaused
+                  ? 'Todas as automações estão pausadas'
+                  : 'Verifique a conexão com a Meta'}
+            </p>
+            {data.settings.dryRun && (
+              <p className="mt-2 text-sm font-medium text-amber-700">Modo simulação ativo — sem envios reais</p>
+            )}
+          </div>
+          <Switch
+            id="global-pause"
+            label={data.settings.automationsPaused ? 'Retomar tudo' : 'Pausar tudo'}
+            checked={!data.settings.automationsPaused}
+            onChange={(on) => void toggleGlobal(!on)}
+          />
+        </div>
+      </section>
 
-function motionConn({
-  connected,
-  profile,
-  errors,
-}: {
-  connected: boolean;
-  profile: { username?: string; name?: string } | null;
-  errors: Record<string, string | undefined>;
-}) {
-  return (
-    <div className="space-y-2 text-sm">
-      <p>
-        Status:{' '}
-        <span className={connected ? 'font-semibold text-emerald-700' : 'font-semibold text-red-700'}>
-          {connected ? 'Conectado' : 'Falha na conexão'}
-        </span>
-      </p>
-      {profile && (
-        <p>
-          Perfil: <strong>@{profile.username}</strong>
-          {profile.name ? ` (${profile.name})` : ''}
-        </p>
-      )}
-      {!connected && (
-        <ul className="mt-2 list-disc pl-5 text-red-700">
-          {Object.entries(errors)
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <li key={k}>
-                {k}: {v}
-              </li>
-            ))}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <StatCard label="Mensagens recebidas" value={data.stats.messagesReceived} />
+        <StatCard label="Respostas enviadas" value={data.stats.messagesSent} />
+      </div>
+
+      <section className="card-surface">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold text-ink">Suas automações</h2>
+          <Link
+            to="/automations"
+            className="tap-target inline-flex items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark"
+          >
+            <Plus className="h-4 w-4" />
+            Nova automação
+          </Link>
+        </div>
+        <ul className="divide-y divide-slate-100">
+          {data.automations.map((rule) => {
+            const active = rule.status === 'ACTIVE';
+            return (
+            <li
+              key={rule.id}
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-4 ${
+                active ? 'bg-white' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <p className={`font-medium ${active ? 'text-ink' : 'text-slate-500'}`}>{rule.name}</p>
+                <p className={`text-sm ${active ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {triggerLabels[rule.triggerType] ?? rule.triggerType}
+                  {!active && ' · Desligada'}
+                </p>
+              </div>
+              <Switch
+                label={active ? 'Ligada' : 'Desligada'}
+                checked={active}
+                onChange={(on) => void toggleRule(rule.id, on)}
+              />
+            </li>
+            );
+          })}
         </ul>
-      )}
+      </section>
+
+      <section className="card-surface">
+        <h2 className="mb-3 text-xl font-semibold text-ink">Atividade recente</h2>
+        <ul className="space-y-3">
+          {data.recentExecutions.map((row) => (
+            <li key={row.id} className="flex items-start gap-3 text-sm">
+              <Zap className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+              <div>
+                <p className="text-ink">
+                  <strong>{row.automation?.name ?? 'Sistema'}</strong> — {row.result}
+                  {row.dryRun ? ' (simulação)' : ''}
+                </p>
+                <p className="text-slate-500">{formatSaoPaulo(row.createdAt)}</p>
+              </div>
+            </li>
+          ))}
+          {data.recentExecutions.length === 0 && (
+            <p className="text-sm text-slate-500">Nenhuma atividade ainda.</p>
+          )}
+        </ul>
+      </section>
     </div>
   );
+}
+
+function StatCard({ label, value }: { label: string; value: number }) {
+  return (
+    <motionStat className="card-surface">
+      <p className="text-sm font-medium text-slate-500">{label}</p>
+      <p className="mt-2 text-3xl font-bold text-ink">{value}</p>
+    </motionStat>
+  );
+}
+
+function motionStat({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return <article className={className}>{children}</article>;
 }

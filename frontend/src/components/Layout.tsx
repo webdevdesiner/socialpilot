@@ -5,21 +5,20 @@ import {
   Image,
   LayoutDashboard,
   LogOut,
-  Menu,
   MessageSquare,
   Settings,
-  X,
 } from 'lucide-react';
-import { useState } from 'react';
 
 const nav = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/', label: 'Início', icon: LayoutDashboard },
   { to: '/automations', label: 'Automações', icon: Bot },
   { to: '/messages', label: 'Mensagens', icon: MessageSquare },
   { to: '/posts', label: 'Publicações', icon: Image },
   { to: '/history', label: 'Histórico', icon: History },
-  { to: '/settings', label: 'Configurações', icon: Settings },
+  { to: '/settings', label: 'Config.', icon: Settings },
 ];
+
+const desktopNav = nav.filter((n) => n.to !== '/settings');
 
 export function Layout({
   children,
@@ -28,75 +27,73 @@ export function Layout({
   children: React.ReactNode;
   onLogout: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  return (
+    <div className="min-h-screen bg-canvas md:flex">
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white md:flex md:flex-col">
+        <div className="border-b border-slate-100 px-5 py-6">
+          <p className="text-xl font-bold text-brand">SocialPilot FG</p>
+          <p className="mt-1 text-sm text-slate-500">Automação Instagram</p>
+        </div>
+        <NavList items={nav} />
+        <button
+          type="button"
+          onClick={onLogout}
+          className="tap-target mx-3 mb-4 flex items-center gap-3 rounded-xl px-3 text-sm text-slate-600 hover:bg-slate-50"
+        >
+          <LogOut className="h-5 w-5" />
+          Sair
+        </button>
+      </aside>
 
-  const NavItems = () => (
-    <nav className="flex flex-col gap-1 p-4">
-      {nav.map((item) => (
+      <div className="flex min-h-screen flex-1 flex-col pb-24 md:pb-0">
+        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur md:hidden">
+          <p className="text-center text-lg font-semibold text-brand">SocialPilot FG</p>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 md:px-8 md:py-8">{children}</main>
+
+        <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white px-1 pb-[env(safe-area-inset-bottom)] pt-1 md:hidden">
+          <div className="mx-auto flex max-w-lg justify-between">
+            {desktopNav.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) =>
+                  `flex min-h-12 min-w-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-lg px-2 text-[11px] font-medium ${
+                    isActive ? 'text-brand' : 'text-slate-500'
+                  }`
+                }
+              >
+                <item.icon className="h-5 w-5" />
+                {item.label}
+              </NavLink>
+            ))}
+          </div>
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+function NavList({ items }: { items: typeof nav }) {
+  return (
+    <nav className="flex flex-1 flex-col gap-1 p-3">
+      {items.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}
           end={item.to === '/'}
-          onClick={() => setOpen(false)}
           className={({ isActive }) =>
-            `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              isActive ? 'bg-brand/10 text-brand-dark' : 'text-slate-600 hover:bg-slate-100'
+            `tap-target flex items-center gap-3 rounded-xl px-3 text-sm font-medium ${
+              isActive ? 'bg-brand/10 text-brand-dark' : 'text-slate-600 hover:bg-slate-50'
             }`
           }
         >
-          <item.icon className="h-4 w-4 shrink-0" />
+          <item.icon className="h-5 w-5 shrink-0" />
           {item.label}
         </NavLink>
       ))}
-      <button
-        type="button"
-        onClick={onLogout}
-        className="mt-4 flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"
-      >
-        <LogOut className="h-4 w-4" />
-        Sair
-      </button>
     </nav>
-  );
-
-  return (
-    <div className="min-h-screen md:flex">
-      <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-white md:block">
-        <div className="border-b border-slate-100 px-5 py-5">
-          <p className="text-lg font-semibold text-brand">SocialPilot FG</p>
-          <p className="text-xs text-slate-500">Meta API · Unified Login</p>
-        </div>
-        <NavItems />
-      </aside>
-
-      <div className="flex min-h-screen flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-          <button type="button" onClick={() => setOpen(true)} aria-label="Abrir menu">
-            <Menu className="h-6 w-6 text-slate-700" />
-          </button>
-          <span className="font-semibold text-brand">SocialPilot FG</span>
-          <div className="w-6" />
-        </header>
-
-        {open && (
-          <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={() => setOpen(false)}>
-            <aside
-              className="h-full w-72 bg-white shadow-xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between border-b px-4 py-4">
-                <span className="font-semibold text-brand">SocialPilot FG</span>
-                <button type="button" onClick={() => setOpen(false)} aria-label="Fechar menu">
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              <NavItems />
-            </aside>
-          </div>
-        )}
-
-        <main className="flex-1 p-4 md:p-8">{children}</main>
-      </div>
-    </div>
   );
 }

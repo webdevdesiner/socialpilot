@@ -1,0 +1,1 @@
+ALTER TABLE "Settings" ADD COLUMN "allowSelfInteraction" BOOLEAN NOT NULL DEFAULT 0;

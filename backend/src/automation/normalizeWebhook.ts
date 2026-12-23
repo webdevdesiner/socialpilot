@@ -42,21 +42,32 @@ export function normalizeInstagramWebhook(payload: unknown): NormalizedEvent[] {
         const change = ch as { field?: string; value?: Record<string, unknown> };
         const field = change.field;
         const value = change.value ?? {};
-        const accountId = (value.id as string) ?? e.id ?? '';
 
         if (field === 'comments' || field === 'live_comments') {
           const commentId = String(value.id ?? value.comment_id ?? '');
-          const mediaId = value.media_id ? String(value.media_id) : undefined;
+          const parentCommentId = value.parent_id ? String(value.parent_id) : undefined;
+          const mediaObj = value.media as { id?: string } | undefined;
+          const mediaId = value.media_id
+            ? String(value.media_id)
+            : mediaObj?.id
+              ? String(mediaObj.id)
+              : undefined;
           const text = value.text ? String(value.text) : undefined;
           if (!commentId) continue;
+          // Em comentários, value.id é o ID do comentário — a conta é entry.id (IG profissional).
+          const accountId = e.id ?? '';
           events.push({
             dedupeKey: `comment:${commentId}`,
             type: 'comment',
             instagramAccountId: accountId,
             commentId,
+            parentCommentId,
             mediaId,
             commentText: text,
             commentAuthorId: value.from ? String((value.from as { id?: string }).id ?? '') : undefined,
+            commentAuthorUsername: value.from
+              ? String((value.from as { username?: string }).username ?? '')
+              : undefined,
             rawField: field,
           });
         }

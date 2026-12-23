@@ -8,7 +8,7 @@ import {
 import type { AppEnv } from '../config/env.js';
 import { matchesKeywords, parseKeywords } from '../lib/keywords.js';
 import type { NormalizedEvent } from './types.js';
-import { replyToComment, sendDm } from '../services/metaClient.js';
+import { privateReplyToComment, replyToComment, sendDm } from '../services/metaClient.js';
 
 export class AutomationEngine {
   constructor(
@@ -16,11 +16,49 @@ export class AutomationEngine {
     private env: AppEnv,
   ) {}
 
+  private isOwnInstagramComment(event: NormalizedEvent) {
+    if (event.commentAuthorId && event.commentAuthorId === this.env.INSTAGRAM_ACCOUNT_ID) {
+      return true;
+    }
+    const author = event.commentAuthorUsername?.toLowerCase();
+    const own = this.env.INSTAGRAM_USERNAME.toLowerCase();
+    return Boolean(author && author === own);
+  }
+
+  private async isBotOwnCommentEcho(event: NormalizedEvent) {
+    const text = event.commentText?.trim();
+    if (!text) return false;
+    const rules = await this.prisma.automation.findMany({
+      where: { status: AutomationStatus.ACTIVE },
+      select: { responseText: true },
+    });
+    return rules.some((r) => r.responseText.trim() === text);
+  }
+
   async processEvent(event: NormalizedEvent): Promise<void> {
     if (event.isEcho) return;
 
     const settings = await this.prisma.settings.findUnique({ where: { id: 1 } });
     if (!settings) return;
+
+    if (event.type === 'comment' && event.parentCommentId) {
+      return;
+    }
+
+    if (event.type === 'comment' && this.isOwnInstagramComment(event)) {
+      if (await this.isBotOwnCommentEcho(event)) return;
+      if (!settings.allowSelfInteraction) {
+        await this.logExecution({
+          event,
+          result: ExecutionResult.SKIPPED,
+          status: 'own_account_comment',
+          errorMessage:
+            'Comentário da própria conta ignorado. Use outra conta ou ative teste com sua conta em Configurações.',
+          dryRun: settings.dryRun,
+        });
+        return;
+      }
+    }
 
     if (event.instagramAccountId !== this.env.INSTAGRAM_ACCOUNT_ID) {
       await this.logExecution({
@@ -99,11 +137,10 @@ export class AutomationEngine {
     });
 
     const text = event.messageText ?? '';
-    const isFirst =
-      !conversation.firstMessageAt ||
-      (await this.prisma.message.count({
-        where: { conversationId: conversation.id, direction: 'INBOUND' },
-      })) <= 1;
+    const inboundCount = await this.prisma.message.count({
+      where: { conversationId: conversation.id, direction: 'INBOUND' },
+    });
+    const isFirst = inboundCount <= 1 && !conversation.welcomeSentAt;
 
     for (const rule of automations) {
       let match = false;
@@ -177,7 +214,8 @@ export class AutomationEngine {
       }
 
       if (
-        rule.actionType === AutomationActionType.PRIVATE_REPLY_COMMENT &&
+        (rule.actionType === AutomationActionType.PRIVATE_REPLY_COMMENT ||
+          rule.actionType === AutomationActionType.SEND_DM) &&
         event.commentAuthorId
       ) {
         await this.executePrivateReply(rule, event, dryRun);
@@ -244,6 +282,13 @@ export class AutomationEngine {
       },
     });
 
+    if (rule.triggerType === AutomationTriggerType.FIRST_DM_ELIGIBLE) {
+      await this.prisma.conversation.update({
+        where: { id: convId },
+        data: { welcomeSentAt: new Date() },
+      });
+    }
+
     await this.logExecution({
       event,
       automationId: rule.id,
@@ -272,15 +317,18 @@ export class AutomationEngine {
     }
 
     const result = await replyToComment(this.env, event.commentId!, rule.responseText);
+    const replyId = result.data?.id;
+    const sent = Boolean(result.ok && replyId);
 
     await this.logExecution({
       event,
       automationId: rule.id,
       triggerType: rule.triggerType,
-      result: result.ok ? ExecutionResult.SENT : ExecutionResult.FAILED,
-      status: result.ok ? 'sent' : 'send_failed',
-      errorMessage: result.error?.message,
+      result: sent ? ExecutionResult.SENT : ExecutionResult.FAILED,
+      status: sent ? 'sent' : 'send_failed',
+      errorMessage: sent ? undefined : result.error?.message ?? 'Resposta pública sem ID da Meta',
       dryRun: false,
+      replyCommentId: replyId,
     });
   }
 
@@ -304,7 +352,9 @@ export class AutomationEngine {
       return;
     }
 
-    const result = await sendDm(this.env, event.instagramAccountId, recipient, rule.responseText);
+    const result = event.commentId
+      ? await privateReplyToComment(this.env, event.commentId, rule.responseText)
+      : await sendDm(this.env, event.instagramAccountId, recipient, rule.responseText);
 
     await this.logExecution({
       event,
@@ -325,6 +375,7 @@ export class AutomationEngine {
     status: string;
     errorMessage?: string;
     dryRun: boolean;
+    replyCommentId?: string;
   }) {
     await this.prisma.automationExecution.create({
       data: {
@@ -339,6 +390,8 @@ export class AutomationEngine {
           dedupeKey: opts.event.dedupeKey,
           messageId: opts.event.messageId,
           commentId: opts.event.commentId,
+          mediaId: opts.event.mediaId,
+          replyCommentId: opts.replyCommentId,
         }),
       },
     });
