@@ -1,0 +1,162 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
+model InstagramAccount {
+  id              String   @id
+  username        String
+  name            String?
+  profilePicUrl   String?
+  clientBusinessId String?
+  isAuthorized    Boolean  @default(true)
+  lastSyncedAt    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+enum AutomationTriggerType {
+  DM_RECEIVED
+  COMMENT_RECEIVED
+  DM_KEYWORD
+  COMMENT_KEYWORD
+  FIRST_DM_ELIGIBLE
+  PRIVATE_REPLY_COMMENT
+}
+
+enum AutomationActionType {
+  SEND_DM
+  REPLY_COMMENT
+  PRIVATE_REPLY_COMMENT
+}
+
+enum AutomationStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Automation {
+  id              String                @id @default(cuid())
+  name            String
+  triggerType     AutomationTriggerType
+  keywords        String?
+  mediaId         String?
+  responseText    String
+  actionType      AutomationActionType
+  priority        Int                   @default(100)
+  status          AutomationStatus      @default(INACTIVE)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  executions      AutomationExecution[]
+}
+
+model Conversation {
+  id                  String    @id
+  instagramAccountId  String
+  participantIgsid    String
+  participantUsername String?
+  needsHuman          Boolean   @default(false)
+  automationPaused    Boolean   @default(false)
+  firstMessageAt      DateTime?
+  lastMessageAt       DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  messages            Message[]
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageSource {
+  MANUAL
+  AUTOMATION
+  SYSTEM
+}
+
+model Message {
+  id              String           @id @default(cuid())
+  conversationId  String
+  conversation    Conversation     @relation(fields: [conversationId], references: [id])
+  metaMessageId   String?          @unique
+  direction       MessageDirection
+  source          MessageSource    @default(SYSTEM)
+  text            String?
+  automationId    String?
+  sentAt          DateTime         @default(now())
+  dryRun          Boolean          @default(false)
+}
+
+model WebhookEvent {
+  id               String   @id @default(cuid())
+  externalId       String   @unique
+  objectType       String
+  field            String?
+  payload          String
+  instagramAccountId String?
+  processedAt      DateTime?
+  createdAt        DateTime @default(now())
+}
+
+enum ExecutionResult {
+  SIMULATED
+  SENT
+  SKIPPED
+  FAILED
+  BLOCKED
+}
+
+model AutomationExecution {
+  id            String           @id @default(cuid())
+  automationId  String?
+  automation    Automation?      @relation(fields: [automationId], references: [id])
+  eventType     String
+  triggerType   AutomationTriggerType?
+  result        ExecutionResult
+  status        String
+  errorMessage  String?
+  dryRun        Boolean          @default(true)
+  metadata      String?
+  createdAt     DateTime         @default(now())
+}
+
+model JobQueue {
+  id          String   @id @default(cuid())
+  type        String
+  payload     String
+  status      String   @default("pending")
+  attempts    Int      @default(0)
+  lastError   String?
+  scheduledAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Settings {
+  id                    Int      @id @default(1)
+  automationsPaused     Boolean  @default(false)
+  dryRun                Boolean  @default(true)
+  rateLimitPerMinute    Int      @default(30)
+  historyRetentionDays  Int      @default(90)
+  webhookLastReceivedAt DateTime?
+  webhookSubscribed     Boolean  @default(false)
+  updatedAt             DateTime @updatedAt
+}
+
+model ProcessedEvent {
+  id        String   @id @default(cuid())
+  dedupeKey String   @unique
+  createdAt DateTime @default(now())
+}
