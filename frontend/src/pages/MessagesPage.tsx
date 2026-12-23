@@ -15,9 +15,15 @@ export function MessagesPage() {
     }>;
     remoteError?: string;
   } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    void api.conversations().then((res) => setData(res as typeof data));
+    void api
+      .conversations()
+      .then((res) => setData(res as typeof data))
+      .catch((e) => setError(e instanceof Error ? e.message : 'Falha ao carregar'))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
@@ -28,10 +34,16 @@ export function MessagesPage() {
       </div>
 
       <Card title="Conversas">
+        <p className="mb-3 text-xs text-slate-500">
+          Lista conversas gravadas pelo webhook/automação neste servidor — não é a caixa de entrada completa do
+          Instagram.
+        </p>
+        {loading && <p className="text-sm text-slate-500">Carregando conversas…</p>}
+        {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
         {data?.remoteError && (
-          <p className="mb-3 text-sm text-amber-700">API Meta: {data.remoteError}</p>
+          <p className="mb-3 text-sm text-amber-700">API Meta (inbox remoto): {data.remoteError}</p>
         )}
-        <motionList conversations={data?.local ?? []} />
+        {!loading && <motionList conversations={data?.local ?? []} />}
       </Card>
     </div>
   );
